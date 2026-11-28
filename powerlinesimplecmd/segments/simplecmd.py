@@ -6,7 +6,7 @@ import subprocess
 import powerline.lib.shell
 
 
-def cmd(pl=None, command="/bin/echo None"):
+def cmd(pl=None, command="/bin/echo None", highlight_groups=None):
     """Returns a the output of a command, or nothing if the output is also nothing
     """
     result = subprocess.getoutput(command)
@@ -14,7 +14,7 @@ def cmd(pl=None, command="/bin/echo None"):
     if len(stripped_result) == 0:
         return None
     else:
-        return [{"contents":stripped_result,"highlight_groups":["window"]}]
+        return [{"contents": stripped_result, "highlight_groups": highlight_groups or ["window"]}]
 
 if __name__ == '__main__':
     print(cmd(command="/bin/echo test"))
