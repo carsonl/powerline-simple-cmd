@@ -97,3 +97,89 @@ def test_request_shell_environment_is_used():
 
 def test_missing_json_field_returns_nothing():
     assert simplecmd._field(json.dumps({'x': 1}), 'missing') is None
+
+
+def test_placeholder_is_shown_until_async_result_arrives():
+    with mock.patch.object(simplecmd, '_run', return_value='ready'):
+        assert simplecmd.cmd(command='placeholder', async_=True, refresh_interval=30,
+                             placeholder='🐳 ⌛') == [
+            {'contents': '🐳 ⌛', 'highlight_groups': ['window']}]
+        for _ in range(100):
+            with simplecmd._lock:
+                if simplecmd._cache:
+                    break
+            time.sleep(.01)
+        assert simplecmd.cmd(command='placeholder', async_=True, refresh_interval=30,
+                             placeholder='loading')[0]['contents'] == 'ready'
+
+
+def test_refresh_failure_preserves_last_success_within_max_age():
+    with mock.patch.object(simplecmd, '_run', return_value='healthy'):
+        simplecmd.cmd(command='retain', refresh_interval=1)
+    key = next(iter(simplecmd._cache))
+    with simplecmd._lock:
+        created, value, signature = simplecmd._cache[key]
+        simplecmd._cache[key] = (created - 2, value, signature)
+    with mock.patch.object(simplecmd, '_run', return_value=simplecmd._FAILED):
+        result = simplecmd.cmd(command='retain', async_=True, refresh_interval=1, max_age=10)
+        assert result[0]['contents'] == 'healthy'
+        for _ in range(100):
+            with simplecmd._lock:
+                if key not in simplecmd._pending:
+                    break
+            time.sleep(.01)
+        assert simplecmd._cache[key][1] == 'healthy'
+
+
+def test_successful_empty_output_is_cached_as_intentional_empty():
+    with mock.patch.object(simplecmd, '_run', return_value='') as run:
+        assert simplecmd.cmd(command='empty', refresh_interval=10) is None
+        assert simplecmd.cmd(command='empty', refresh_interval=10) is None
+        assert run.call_count == 1
+
+
+def test_files_from_env_supports_multiple_kubeconfig_paths_and_fallback(tmp_path):
+    first = tmp_path / 'one'
+    second = tmp_path / 'two'
+    fallback = tmp_path / 'fallback'
+    first.write_text('a')
+    second.write_text('b')
+    fallback.write_text('c')
+    resolved = simplecmd._resolve_files(
+        [str(fallback)], 'KUBECONFIG', None,
+        {'KUBECONFIG': str(first) + os.pathsep + str(second)}, str(tmp_path),
+    )
+    assert resolved == [str(first), str(second)]
+    assert simplecmd._resolve_files(
+        [str(fallback)], 'KUBECONFIG', None, {}, str(tmp_path)
+    ) == [str(fallback)]
+    assert simplecmd._resolve_files(
+        ['relative/config'], None, None, {'HOME': str(tmp_path)}, str(tmp_path)
+    ) == [str(tmp_path / 'relative' / 'config')]
+    assert simplecmd._resolve_files(
+        ['~/fallback'], None, None, {'HOME': str(tmp_path)}, str(tmp_path)
+    ) == [str(tmp_path / 'fallback')]
+
+
+def test_file_change_keeps_recent_result_while_async_refresh_runs(tmp_path):
+    config = tmp_path / 'config'
+    config.write_text('one')
+    with mock.patch.object(simplecmd, '_run', return_value='context-a'):
+        simplecmd.cmd(
+            command='kube', refresh_interval=20, files_from_env='KUBECONFIG',
+            files=[str(config)], async_=False,
+        )
+    key = next(iter(simplecmd._cache))
+    config.write_text('changed')
+    with mock.patch.object(simplecmd, '_run', return_value='context-b'):
+        result = simplecmd.cmd(
+            command='kube', refresh_interval=1, max_age=30,
+            files_from_env='KUBECONFIG', files=[str(config)], async_=True,
+        )
+        assert result[0]['contents'] == 'context-a'
+        for _ in range(100):
+            with simplecmd._lock:
+                if key not in simplecmd._pending:
+                    break
+            time.sleep(.01)
+        assert simplecmd._cache[key][1] == 'context-b'
