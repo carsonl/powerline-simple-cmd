@@ -111,6 +111,8 @@ def cmd(pl=None, command="/bin/echo None", highlight_groups=None, timeout=2,
         loading_placeholder=None, env=None, segment_info=None, **kwargs):
     """Run a command, optionally caching/refreshing it asynchronously.
 
+    Highlight groups used: ``window``
+
     ``files`` and ``files_from_env`` enable metadata polling for invalidation.
     Powerline renders request the segment on their own refresh schedule.
     """
