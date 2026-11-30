@@ -20,7 +20,9 @@ _FAILED = object()
 def _environment(segment_info, env):
     """Return the requesting shell environment when Powerline supplies it."""
     result = os.environ.copy()
-    shell_env = (segment_info or {}).get('env') or (segment_info or {}).get('environment')
+    shell_env = ((segment_info or {}).get('environ') or (segment_info or {}).get('env')
+        or (segment_info or {}).get('environment'))
+
     if isinstance(shell_env, dict):
         result.update(shell_env)
     if env:
